@@ -43,6 +43,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.eclipse.tahu.message.model.MetricDataType.Int32;
@@ -63,8 +64,8 @@ class SparkplugPublishInboundInterceptorTest {
     private final @NotNull ModifiablePublishPacket modifiablePublishPacket = mock();
     private final @NotNull ClientInformation clientInformation = mock();
     private final @NotNull PublishService publishService = mock();
-    private final @NotNull PublishBuilder publishBuilder = mock();
     private final @NotNull Publish builtPublish = mock();
+    private final @NotNull PublishBuilder publishBuilder = mockPublishBuilder();
 
     private @NotNull Path file;
     private byte @NotNull [] encodedSparkplugPayload;
@@ -79,13 +80,6 @@ class SparkplugPublishInboundInterceptorTest {
 
         when(publishInboundOutput.getPublishPacket()).thenReturn(modifiablePublishPacket);
 
-        when(publishBuilder.fromPublish(any(PublishPacket.class))).thenReturn(publishBuilder);
-        when(publishBuilder.topic(any())).thenReturn(publishBuilder);
-        when(publishBuilder.qos(any())).thenReturn(publishBuilder);
-        when(publishBuilder.retain(any(Boolean.class))).thenReturn(publishBuilder);
-        when(publishBuilder.messageExpiryInterval(any(Long.class))).thenReturn(publishBuilder);
-        when(publishBuilder.build()).thenReturn(builtPublish);
-
         when(publishService.publish(any(Publish.class))).thenReturn(CompletableFuture.completedFuture(null));
 
         encodedSparkplugPayload = createSparkplugBPayload();
@@ -94,7 +88,8 @@ class SparkplugPublishInboundInterceptorTest {
     @Test
     void nbirth_message_republished_to_systopic() throws Exception {
         final var configuration = getSparkplugConfiguration(List.of("sparkplug.version=spBv1.0"));
-        final var interceptor = new SparkplugPublishInboundInterceptor(configuration, publishService, publishBuilder);
+        final var interceptor =
+                new SparkplugPublishInboundInterceptor(configuration, publishService, () -> publishBuilder);
 
         when(publishPacket.getTopic()).thenReturn("spBv1.0/group/NBIRTH/edgeNode");
         when(publishPacket.getPayload()).thenReturn(Optional.of(ByteBuffer.wrap(encodedSparkplugPayload)));
@@ -112,7 +107,8 @@ class SparkplugPublishInboundInterceptorTest {
     @Test
     void dbirth_message_republished_to_systopic() throws Exception {
         final var configuration = getSparkplugConfiguration(List.of("sparkplug.version=spBv1.0"));
-        final var interceptor = new SparkplugPublishInboundInterceptor(configuration, publishService, publishBuilder);
+        final var interceptor =
+                new SparkplugPublishInboundInterceptor(configuration, publishService, () -> publishBuilder);
 
         when(publishPacket.getTopic()).thenReturn("spBv1.0/group/DBIRTH/edgeNode/device");
         when(publishPacket.getPayload()).thenReturn(Optional.of(ByteBuffer.wrap(encodedSparkplugPayload)));
@@ -128,7 +124,8 @@ class SparkplugPublishInboundInterceptorTest {
     @Test
     void ndeath_message_timestamp_modified() throws Exception {
         final var configuration = getSparkplugConfiguration(List.of("sparkplug.version=spBv1.0"));
-        final var interceptor = new SparkplugPublishInboundInterceptor(configuration, publishService, publishBuilder);
+        final var interceptor =
+                new SparkplugPublishInboundInterceptor(configuration, publishService, () -> publishBuilder);
 
         when(publishPacket.getTopic()).thenReturn("spBv1.0/group/NDEATH/edgeNode");
         when(modifiablePublishPacket.getPayload()).thenReturn(Optional.of(ByteBuffer.wrap(encodedSparkplugPayload)));
@@ -143,7 +140,8 @@ class SparkplugPublishInboundInterceptorTest {
     @Test
     void non_sparkplug_topic_ignored() throws Exception {
         final var configuration = getSparkplugConfiguration(List.of("sparkplug.version=spBv1.0"));
-        final var interceptor = new SparkplugPublishInboundInterceptor(configuration, publishService, publishBuilder);
+        final var interceptor =
+                new SparkplugPublishInboundInterceptor(configuration, publishService, () -> publishBuilder);
 
         when(publishPacket.getTopic()).thenReturn("some/other/topic");
 
@@ -157,7 +155,8 @@ class SparkplugPublishInboundInterceptorTest {
     @Test
     void ddata_message_not_republished() throws Exception {
         final var configuration = getSparkplugConfiguration(List.of("sparkplug.version=spBv1.0"));
-        final var interceptor = new SparkplugPublishInboundInterceptor(configuration, publishService, publishBuilder);
+        final var interceptor =
+                new SparkplugPublishInboundInterceptor(configuration, publishService, () -> publishBuilder);
 
         when(publishPacket.getTopic()).thenReturn("spBv1.0/group/DDATA/edgeNode/device");
 
@@ -170,7 +169,9 @@ class SparkplugPublishInboundInterceptorTest {
     @Test
     void ndata_message_not_republished() throws Exception {
         final var configuration = getSparkplugConfiguration(List.of("sparkplug.version=spBv1.0"));
-        final var interceptor = new SparkplugPublishInboundInterceptor(configuration, publishService, publishBuilder);
+        final Supplier<PublishBuilder> publishBuilderFactory = mock();
+        final var interceptor =
+                new SparkplugPublishInboundInterceptor(configuration, publishService, publishBuilderFactory);
 
         when(publishPacket.getTopic()).thenReturn("spBv1.0/group/NDATA/edgeNode");
 
@@ -178,13 +179,15 @@ class SparkplugPublishInboundInterceptorTest {
 
         // NDATA messages should not be republished to systopic
         verify(publishService, never()).publish(any());
+        verify(publishBuilderFactory, never()).get();
     }
 
     @Test
     void custom_systopic_used() throws Exception {
         final var configuration =
                 getSparkplugConfiguration(List.of("sparkplug.version=spBv1.0", "sparkplug.systopic=$custom/systopic/"));
-        final var interceptor = new SparkplugPublishInboundInterceptor(configuration, publishService, publishBuilder);
+        final var interceptor =
+                new SparkplugPublishInboundInterceptor(configuration, publishService, () -> publishBuilder);
 
         when(publishPacket.getTopic()).thenReturn("spBv1.0/group/NBIRTH/edgeNode");
         when(publishPacket.getPayload()).thenReturn(Optional.of(ByteBuffer.wrap(encodedSparkplugPayload)));
@@ -195,6 +198,43 @@ class SparkplugPublishInboundInterceptorTest {
         final var topicCaptor = ArgumentCaptor.forClass(String.class);
         verify(publishBuilder).topic(topicCaptor.capture());
         assertThat(topicCaptor.getValue()).startsWith("$custom/systopic/");
+    }
+
+    @Test
+    void each_birth_uses_its_own_publish_builder() throws Exception {
+        // a PublishBuilder keeps the data of earlier fromPublish calls and is not thread-safe,
+        // so every clone must be built with a new builder
+        final var configuration = getSparkplugConfiguration(List.of("sparkplug.version=spBv1.0"));
+        final var builders = new ArrayList<PublishBuilder>();
+        final var interceptor = new SparkplugPublishInboundInterceptor(configuration, publishService, () -> {
+            final var builder = mockPublishBuilder();
+            builders.add(builder);
+            return builder;
+        });
+
+        when(publishPacket.getTopic()).thenReturn("spBv1.0/group/NBIRTH/edgeNode1", "spBv1.0/group/NBIRTH/edgeNode2");
+        when(publishPacket.getPayload()).thenReturn(Optional.of(ByteBuffer.wrap(encodedSparkplugPayload)));
+
+        interceptor.onInboundPublish(publishInboundInput, publishInboundOutput);
+        interceptor.onInboundPublish(publishInboundInput, publishInboundOutput);
+
+        assertThat(builders).hasSize(2);
+        assertThat(builders.get(0)).isNotSameAs(builders.get(1));
+        verify(builders.get(0)).topic("$sparkplug/certificates/spBv1.0/group/NBIRTH/edgeNode1");
+        verify(builders.get(0), never()).topic("$sparkplug/certificates/spBv1.0/group/NBIRTH/edgeNode2");
+        verify(builders.get(1)).topic("$sparkplug/certificates/spBv1.0/group/NBIRTH/edgeNode2");
+        verify(builders.get(1), never()).topic("$sparkplug/certificates/spBv1.0/group/NBIRTH/edgeNode1");
+    }
+
+    private @NotNull PublishBuilder mockPublishBuilder() {
+        final PublishBuilder builder = mock();
+        when(builder.fromPublish(any(PublishPacket.class))).thenReturn(builder);
+        when(builder.topic(any())).thenReturn(builder);
+        when(builder.qos(any())).thenReturn(builder);
+        when(builder.retain(any(Boolean.class))).thenReturn(builder);
+        when(builder.messageExpiryInterval(any(Long.class))).thenReturn(builder);
+        when(builder.build()).thenReturn(builtPublish);
+        return builder;
     }
 
     private SparkplugConfiguration getSparkplugConfiguration(final @NotNull List<String> properties) throws Exception {
