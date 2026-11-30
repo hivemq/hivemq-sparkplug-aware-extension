@@ -32,6 +32,8 @@ import org.jetbrains.annotations.VisibleForTesting;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.function.Supplier;
+
 import static com.hivemq.extensions.sparkplug.aware.utils.PayloadUtil.logFormattedPayload;
 import static com.hivemq.extensions.sparkplug.aware.utils.PayloadUtil.modifySparkplugTimestamp;
 
@@ -52,7 +54,12 @@ public class SparkplugPublishInboundInterceptor implements PublishInboundInterce
     private static final @NotNull Logger LOG = LoggerFactory.getLogger(SparkplugPublishInboundInterceptor.class);
 
     private final @NotNull PublishService publishService;
-    private final @NotNull PublishBuilder publishBuilder;
+    /**
+     * Supplies a new {@link PublishBuilder} for every clone. A {@link PublishBuilder} keeps the user properties and
+     * publish attributes of every {@code fromPublish} call and is not thread-safe, while this interceptor instance is
+     * shared by all clients, so a builder must never be reused across invocations.
+     */
+    private final @NotNull Supplier<PublishBuilder> publishBuilderFactory;
     private final @NotNull String sparkplugVersion;
     private final @NotNull String sysTopic;
     private final boolean useCompression;
@@ -62,20 +69,20 @@ public class SparkplugPublishInboundInterceptor implements PublishInboundInterce
     public SparkplugPublishInboundInterceptor(
             final @NotNull SparkplugConfiguration configuration,
             final @NotNull PublishService publishService) {
-        this(configuration, publishService, Builders.publish());
+        this(configuration, publishService, Builders::publish);
     }
 
     @VisibleForTesting
     SparkplugPublishInboundInterceptor(
             final @NotNull SparkplugConfiguration configuration,
             final @NotNull PublishService publishService,
-            final @NotNull PublishBuilder publishBuilder) {
+            final @NotNull Supplier<PublishBuilder> publishBuilderFactory) {
         this.sparkplugVersion = configuration.getSparkplugVersion();
         this.sysTopic = configuration.getSparkplugSysTopic();
         this.useCompression = configuration.getCompression();
         this.jsonLogEnabled = configuration.getJsonLogEnabled();
         this.publishService = publishService;
-        this.publishBuilder = publishBuilder;
+        this.publishBuilderFactory = publishBuilderFactory;
         this.messageExpiry = configuration.getSparkplugSystopicMsgexpiry();
     }
 
@@ -99,6 +106,7 @@ public class SparkplugPublishInboundInterceptor implements PublishInboundInterce
             // it is a Sparkplug publish
             try {
                 // build the PUBLISH
+                final var publishBuilder = publishBuilderFactory.get();
                 publishBuilder.fromPublish(publishPacket);
                 publishBuilder.topic(sysTopic + origin);
                 publishBuilder.qos(Qos.AT_LEAST_ONCE);
