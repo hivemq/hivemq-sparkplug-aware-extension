@@ -115,7 +115,7 @@ public class SparkplugPublishInboundInterceptor implements PublishInboundInterce
                 final var clone = publishBuilder.build();
                 publishToSysTopic(origin, clone);
             } catch (final Exception all) {
-                LOG.error("Publish to sysTopic {} failed: {}", sysTopic, all.getMessage());
+                LOG.error("Publish to sysTopic '{}' failed", sysTopic + origin, all);
             }
         } else if (topicStructure.getMessageType() == MessageType.NDEATH) {
             final var modifiablePublishPacket = publishInboundOutput.getPublishPacket();
@@ -151,7 +151,7 @@ public class SparkplugPublishInboundInterceptor implements PublishInboundInterce
                     LOG.trace("Published CLONE Msg from '{}' to '{}'", origin, sysTopic + origin);
                 }
             } else {
-                LOG.error("Publish to sysTopic '{}' failed", sysTopic + origin, throwable.fillInStackTrace());
+                LOG.error("Publish to sysTopic '{}' failed", sysTopic + origin, throwable);
             }
         });
     }
